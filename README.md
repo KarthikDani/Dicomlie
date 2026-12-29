@@ -1,8 +1,41 @@
 # dicomlie
 
-Checks whether DICOM scan headers agree with themselves.
+**Finds medical scans whose hidden labels are wrong, before anyone measures from them.**
 
-A header viewer prints what a scan claims. dicomlie compares those claims with the slice positions, the image size and the X-ray settings, then shows what an error would do to a measurement:
+Free, open source, and works offline on macOS, Windows and Linux.
+
+> **For research and data quality checks only.** dicomlie is not a medical device. If you have a question about your own scan, ask your doctor or the clinic that made it.
+
+## The problem, in plain words
+
+A CT or MRI scan isn't one picture. It's a stack of pictures, like a sliced loaf of bread. Each picture is called a **slice**.
+
+Every slice file also carries a hidden label, called the **header**. It says things like how far apart the slices are and how big each pixel is. Software needs those numbers to turn pictures into real sizes, such as the volume of a tumour.
+
+**Sometimes the label is wrong, and the pictures still look perfectly normal.**
+
+```text
+What the label says:   |  |  |  |  |      slices 1.00 mm apart
+Where they really are: |   |   |   |   |  slices 1.25 mm apart
+```
+
+Software that trusts this label measures everything 20% too small. A 10 mL tumour is reported as 8 mL, and nothing on the screen looks odd.
+
+### Does this really happen?
+
+Yes. In [one published study](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC12548635/), 182 of 985 CT scans of baboon skulls (18.5%) triggered an "inconsistent slice spacing" error when they were opened in a popular imaging program.
+
+Labels can go wrong when scans are exported, converted, anonymized or copied between systems. Slices can also get lost or duplicated along the way.
+
+### Who does it affect?
+
+- **Researchers**, whose measurements can be wrong without any warning.
+- **People training medical AI**, whose models learn from the wrong sizes.
+- **Anyone who shares or reuses scans**, because the error travels with the files.
+
+## What dicomlie does
+
+Each slice also records its exact position in space. dicomlie compares the label with those positions, and tells you when they disagree:
 
 ```text
 Series 2: CT, 5 files, Synthetic demo
@@ -11,7 +44,31 @@ Series 2: CT, 5 files, Synthetic demo
   PASS  Exposure: current x time matches the stated mAs in 5 slices
 ```
 
-> **Research and data quality checks only.** dicomlie is not a medical device.
+| It asks | It can find |
+|---|---|
+| Are the slices as far apart as the label says? | Wrong spacing, missing slices, duplicates |
+| Does the pixel size match the width of the scanned area? | Images that were cropped or resized |
+| Do the X-ray settings agree with each other? (CT only) | Unusual values, shown as information only |
+
+| Result | Meaning |
+|---|---|
+| `PASS` | The values agree |
+| `WARN` | Something is unusual, but there may be a good reason |
+| `FAIL` | The slice positions show a contradiction or a gap. Don't measure from this scan until you know why |
+| `INFO` | Worth knowing, but not a sign of an error |
+| `SKIP` | This check couldn't run or doesn't apply |
+
+It reads only the labels, not the pictures. It can't tell whether a scan shows an illness, and it doesn't repair files.
+
+## Try it in a minute
+
+You don't need a scan of your own: every download includes three small made-up ones, two of them faulty on purpose. [Install dicomlie](#install), then run this in a terminal:
+
+```sh
+dicomlie /usr/local/share/dicomlie/demo   # macOS
+./dicomlie demo                           # Linux, in the extracted folder
+.\dicomlie.exe demo                       # Windows, in the extracted folder
+```
 
 ## Install
 
@@ -28,6 +85,8 @@ The Linux programs are built on Ubuntu 24.04 and may not run on older distributi
 
 ## Use
 
+Give it a file or a folder. Folders are searched all the way down.
+
 ```sh
 dicomlie path/to/scans          # check files or folders
 dicomlie --json path/to/scans   # the same results as JSON
@@ -38,11 +97,9 @@ The exit code is 0 if nothing was flagged, 1 if something was, and 2 if it could
 
 It works offline, never changes your files, and doesn't store or print patient names. Error messages do include file paths.
 
-## Benchmark
+## How well does it work?
 
-Tested on 305 public CT and MR series (10,311 files) from the [NCI Imaging Data Commons](https://portal.imaging.datacommons.cancer.gov/). 159 of them were held out while the rules were chosen.
-
-**Planted faults:** one known fault was added to a copy of each held-out scan that had passed.
+We took real public scans that had passed, broke copies of them on purpose, and counted how often dicomlie noticed. It caught **all 497 faults that slice positions and image size can reveal**. It can't notice a missing first or last slice, because the slices that remain still look evenly spaced.
 
 | Planted fault | Caught |
 |---|---|
@@ -54,11 +111,15 @@ Tested on 305 public CT and MR series (10,311 files) from the [NCI Imaging Data 
 | **Last slice missing** | **0 of 108:** slice positions can't reveal this |
 | No fault (control) | 108 of 108 correctly passed |
 
+**The scans:** 305 public CT and MR series (10,311 files) from the [NCI Imaging Data Commons](https://portal.imaging.datacommons.cancer.gov/). The faults were planted only in scans set aside while the rules were chosen.
+
 **Agreement:** a separate Python implementation of the same rules gave the same verdict 912 times out of 915. dicomlie refused the other 3, all from one series in the unsupported big-endian format.
 
 This shows that dicomlie applies its rules correctly and catches simple, clean faults. It doesn't give a real-world false-alarm rate, because nobody has labelled which public scans are truly faulty, and it isn't clinical validation. See the [full results](bench/RESULTS.md), and the [method, limits and how to rerun it](bench/README.md).
 
 ## Use with AI agents
+
+You can also ask an AI assistant in plain words to check a folder of scans, and it will run dicomlie for you.
 
 dicomlie has a built-in [MCP](https://modelcontextprotocol.io) server, so Claude and other MCP-compatible assistants can call it as a tool. For Claude Code, install dicomlie, then run:
 
@@ -111,3 +172,14 @@ To release, change `VERSION` in `main.blood` and push to `main`. GitHub Actions 
 ## License
 
 [MIT](LICENSE). The downloads also contain code from the Blood standard library; see [`installer/licences/`](installer/licences/).
+
+## Words used here
+
+| Word | Meaning |
+|---|---|
+| CT, MR (MRI) | Two kinds of scanner that image the inside of the body, slice by slice |
+| DICOM | The standard file format for medical images. dicomlie is named after headers that "lie" |
+| Header | The hidden label in each file: sizes, positions and scanner settings |
+| Series | One stack of slices made together |
+| Slice spacing | The distance between the centres of neighbouring slices |
+| Field of view | The width of the area shown in the image |
