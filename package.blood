@@ -1,5 +1,6 @@
 Package {
     name: "dicomlie"
-    version: "0.1.0"
+    version: "0.2.0"
     entry: "dicomlie.main"
+    deps: [Dep { name: "mcp", source: .Blood }, Dep { name: "mcp.stdio", source: .Blood, caps: [.Stdio] }]
 }

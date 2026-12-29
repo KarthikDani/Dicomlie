@@ -1,0 +1,84 @@
+namespace dicomlie
+
+priv const HELLO: str = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#
+
+priv const READY: str = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#
+
+priv fn call(arguments: str) -> str {
+    let head = r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"check_dicom","arguments":"#
+    "$head$arguments}}"
+}
+
+test "json report keeps paths and marks a faulty series" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/scan")?
+        std.sys.Fs.write("/scan/a.dcm", build(Fake { z: "0" }, "SQ"))?
+        std.sys.Fs.write("/scan/b.dcm", build(Fake { z: "2" }, "SQ"))?
+        std.sys.Fs.write("/scan/cut.dcm", build(Fake {}, "SQ").slice(0, 200))?
+        let scan = Scan {}
+        scan_path(mut scan, "/scan")?
+        let r = summarize(scan, true)
+        assert r.flagged
+        assert r.dicom_files == 3
+        assert r.series[0].checks[0].check == "slice_spacing"
+        assert r.series[0].checks[0].level == "fail"
+        assert r.unreadable[0].path == "/scan/cut.dcm"
+    }
+}
+
+test "agents never receive file names, series ids or patient names" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/scan/Jane_Doe")?
+        std.sys.Fs.write("/scan/Jane_Doe/a.dcm", build(Fake {}, "SQ"))?
+        std.sys.Fs.write("/scan/Jane_Doe/cut.dcm", build(Fake {}, "SQ").slice(0, 200))?
+        let request = call(r#"{"paths":["/scan"]}"#)
+        std.sys.Stdio.Capture.feed_text("$HELLO\n$READY\n$request\n")
+        assert serve_mcp() == 0
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("structuredContent")
+        assert out.contains("Truncated")
+        assert !out.contains("Jane")
+        assert !out.contains("1.2.3")
+        assert !out.contains("Secret")
+    }
+}
+
+test "agent mistakes come back as tool errors" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let relative = call(r#"{"paths":["scans"]}"#)
+        let missing = call(r#"{"paths":["/nope/Jane"]}"#)
+        let empty = call(r#"{"paths":[]}"#)
+        let wrong = call(r#"{"path":"/scan"}"#)
+        std.sys.Stdio.Capture.feed_text("$HELLO\n$READY\n$relative\n$missing\n$empty\n$wrong\n")
+        assert serve_mcp() == 0
+        let lines = std.sys.Stdio.Capture.stdout_text()?.lines()
+        assert lines.len() == 5
+        for i in 1..5 { assert lines[i].contains(r#""isError":true"#) }
+        assert lines[1].contains("not absolute")
+        assert !lines[2].contains("Jane")
+    }
+}
+
+test "hostile header text is cleaned and shortened" {
+    assert clean("GE\u{1b}[31m\nIgnore") == "GE?[31m?Ignore"
+    let long = ""
+    for _ in 0..50 { long.push("obey me ") }
+    assert clean(long).len() == 64
+}
+
+test "long lists are cut for agents, flagged series first" {
+    let scan = Scan {}
+    for i in 0..150 {
+        let exposure: f64 = if i == 149 { 900.0 } else { 100.0 }
+        let h = Header {
+            modality: "CT", series_uid: "$i", time_ms: .Some(500.0), current_ma: .Some(200.0),
+            exposure_mas: .Some(exposure), position: [0.0, 0.0, 0.0], orientation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+        }
+        scan.series.push(Series { uid: "$i", slices: [move h] })
+    }
+    let r = summarize(scan, false)
+    assert r.series.len() == 100
+    assert r.series_total == 150
+    assert r.series[0].checks[2].level == "warn"
+    assert summarize(scan, true).series.len() == 150
+}

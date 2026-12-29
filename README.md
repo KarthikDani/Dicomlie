@@ -30,12 +30,41 @@ The Linux programs are built on Ubuntu 24.04 and may not run on older distributi
 
 ```sh
 dicomlie path/to/scans          # check files or folders
+dicomlie --json path/to/scans   # the same results as JSON
 dicomlie --tags path/to/scans   # print the technical tags it read
 ```
 
 The exit code is 0 if nothing was flagged, 1 if something was, and 2 if it could not run.
 
 It works offline, never changes your files, and doesn't store or print patient names. Error messages do include file paths.
+
+## Use with AI agents
+
+dicomlie has a built-in [MCP](https://modelcontextprotocol.io) server, so Claude and other MCP-compatible assistants can call it as a tool. For Claude Code, install dicomlie, then run:
+
+```sh
+claude mcp add --scope user dicomlie -- dicomlie --mcp
+```
+
+For Claude Desktop, add this to `claude_desktop_config.json` and restart the app. On Windows and Linux, use the full path to your copy.
+
+```json
+{
+  "mcpServers": {
+    "dicomlie": { "command": "/usr/local/bin/dicomlie", "args": ["--mcp"] }
+  }
+}
+```
+
+Then ask, for example: *"Check the scans in /Users/me/scans/study-01 for header problems."*
+
+| Tool | Input | Returns |
+|---|---|---|
+| `check_dicom` | `paths`: a list of full paths to files or folders | Every check's level and detail, by series |
+
+The server is read-only. Its results leave out file names, series IDs and patient details, because an assistant may send them to its AI provider. Text from headers is shortened and stripped of unusual characters, but agents should still treat it as data, not instructions. The folder path you type is part of your own message, so avoid paths that contain patient names.
+
+Agents that run shell commands can use `--json` instead. That output **does** include the paths of unreadable files.
 
 ## Build
 
@@ -52,6 +81,7 @@ scripts/check_demo.sh ./dicomlie
 | `dicom.blood` | Header parser |
 | `checks.blood` | The three checks |
 | `main.blood` | Command line and report |
+| `agent.blood` | JSON output and MCP server |
 | `scripts/` | Packaging, and the generator for the synthetic demo scans |
 | `manual/` | Manual source; rebuild with `typst compile manual/manual.typ manual/dicomlie-manual.pdf` |
 

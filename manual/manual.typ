@@ -29,12 +29,12 @@
   #for i in range(9) { place(dx: i * 1.15cm + if i > 5 { 1.15cm } else { 0cm }, rect(width: 0.28cm, height: 4.4cm, fill: rgb("#6fc3c5"))) }
   #place(dx: 6 * 1.15cm, rect(width: 0.28cm, height: 4.4cm, stroke: (paint: rgb("#ff9a86"), dash: "dashed")))
   #v(1fr)
-  #text(size: 12pt)[User Manual \ Version 0.1.0, December 2026]
+  #text(size: 12pt)[User Manual \ Version 0.2.0, December 2026]
   #v(0.3cm)
   #text(size: 9.5pt)[For research and data quality checks only. Not a medical device.]
 ]
 
-#set page(margin: (x: 2.5cm, y: 2.4cm), numbering: "1", footer: context [#set text(size: 8.5pt, fill: muted); dicomlie 0.1.0 User Manual #h(1fr) #counter(page).display()])
+#set page(margin: (x: 2.5cm, y: 2.4cm), numbering: "1", footer: context [#set text(size: 8.5pt, fill: muted); dicomlie 0.2.0 User Manual #h(1fr) #counter(page).display()])
 #counter(page).update(1)
 #text(size: 21pt, weight: "bold")[Contents]
 #v(0.4cm)
@@ -65,6 +65,7 @@ A header viewer prints what the header claims. dicomlie tests those claims again
 
 - *Researchers and AI teams* checking a dataset before measuring or training on it.
 - *Data engineers* adding a quality gate to an imaging pipeline.
+- *AI agents*, such as Claude, checking scans on your behalf.
 - *Students* learning how scan geometry is stored.
 
 #note("Not for clinical use", color: red)[dicomlie has not been clinically validated and is not a medical device. Do not use it to diagnose, plan treatment or decide whether a clinical scan is acceptable. A PASS means only that the checks described here found no contradiction.]
@@ -73,9 +74,9 @@ A header viewer prints what the header claims. dicomlie tests those claims again
 
 #table(columns: (3.2cm, 1fr, 1fr),
   [System], [You need], [Download],
-  [macOS], [macOS 15 or newer, on Apple silicon or Intel], [`dicomlie-0.1.0-macos.pkg`],
-  [Windows], [64-bit Windows 10 or 11 on an x86-64 PC. Experimental], [`dicomlie-0.1.0-windows-x86_64.zip`],
-  [Linux], [Ubuntu 24.04, or a distribution at least as new, on x86-64 or arm64], [`dicomlie-0.1.0-linux-x86_64.tar.gz` or `...-linux-arm64.tar.gz`],
+  [macOS], [macOS 15 or newer, on Apple silicon or Intel], [`dicomlie-0.2.0-macos.pkg`],
+  [Windows], [64-bit Windows 10 or 11 on an x86-64 PC. Experimental], [`dicomlie-0.2.0-windows-x86_64.zip`],
+  [Linux], [Ubuntu 24.04, or a distribution at least as new, on x86-64 or arm64], [`dicomlie-0.2.0-linux-x86_64.tar.gz` or `...-linux-arm64.tar.gz`],
 )
 
 No other software is needed. Get the file from the project's Releases page.
@@ -90,7 +91,7 @@ No other software is needed. Get the file from the project's Releases page.
 
 + Double-click the `.pkg` file and follow the steps. You need an administrator password.
 + If macOS blocks it, open *System Settings > Privacy & Security* and choose *Open Anyway*.
-+ Open Terminal and run `dicomlie --version`. You should see `dicomlie 0.1.0`.
++ Open Terminal and run `dicomlie --version`. You should see `dicomlie 0.2.0`.
 
 The program goes in `/usr/local/bin`. The manual, demo scans and licences go in `/usr/local/share/dicomlie`. To uninstall:
 
@@ -115,8 +116,8 @@ If SmartScreen appears and the checksum matched, choose *More info*, then *Run a
 == Linux
 
 ```
-tar -xzf dicomlie-0.1.0-linux-x86_64.tar.gz
-cd dicomlie-0.1.0-linux-x86_64
+tar -xzf dicomlie-0.2.0-linux-x86_64.tar.gz
+cd dicomlie-0.2.0-linux-x86_64
 ./dicomlie --version
 ```
 
@@ -151,6 +152,8 @@ dicomlie never changes your files.
 #table(columns: (6cm, 1fr),
   [Command], [What it does],
   [`dicomlie PATH...`], [Checks one or more files or folders],
+  [`dicomlie --json PATH...`], [Checks, and prints the results as JSON, for scripts and agents that run commands. Includes the paths of unreadable files],
+  [`dicomlie --mcp`], [Serves AI agents. See the next chapter],
   [`dicomlie --tags PATH...`], [Prints the technical values read from each slice, one per line, separated by a tab],
   [`dicomlie --help`], [Shows the help text],
   [`dicomlie --version`], [Shows the version],
@@ -176,7 +179,7 @@ The exit code lets a pipeline stop on suspicious data:
 
 #table(columns: (2cm, 1fr),
   [Code], [Meaning],
-  [0], [Nothing was flagged],
+  [0], [Nothing was flagged, or no DICOM files were found],
   [1], [At least one WARN, FAIL or unreadable file],
   [2], [dicomlie could not run, for example because a path doesn't exist],
 )
@@ -189,7 +192,48 @@ else
 fi
 ```
 
-An empty folder, or one with no DICOM files, also returns 0. Check for the message `No DICOM files found` if that matters to you.
+= Use with AI agents
+
+An AI assistant can call dicomlie as a tool: you ask a question in plain words, and it runs the checks and explains the result. This uses the Model Context Protocol (MCP), an open standard for connecting assistants to tools. The assistant must run on, or be connected to, the computer that holds the scans.
+
+== Connect Claude Code
+
+```
+claude mcp add --scope user dicomlie -- dicomlie --mcp
+```
+
+If `dicomlie` isn't on your path, use its full path after `--`.
+
+== Connect Claude Desktop
+
+Open *Settings > Developer > Edit Config*, add this, then restart the app:
+
+```
+{
+  "mcpServers": {
+    "dicomlie": {
+      "command": "/usr/local/bin/dicomlie",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+On Windows, use the full path to `dicomlie.exe` with doubled backslashes, such as `"C:\\Tools\\dicomlie.exe"`. If the file already lists other servers, add only the `dicomlie` entry. Other MCP assistants need the same two things: the program's path and the argument `--mcp`.
+
+== Ask a question
+
+#block(fill: soft, inset: 10pt, radius: 3pt, width: 100%)[Check the scans in /usr/local/share/dicomlie/demo and tell me which ones I shouldn't measure volumes from.]
+
+The assistant calls the `check_dicom` tool with a list of full paths. It gets back the same PASS, WARN, FAIL and SKIP results you would see, grouped by series. Results don't name the folder, so ask it to check one subfolder at a time if you need to know which scan was flagged.
+
+== Privacy and safety
+
+- *Read-only:* the tool can't change, copy or upload files. It can check any file your account can read.
+- *What the assistant receives:* results leave out file names, series IDs and patient details, because the assistant may send them to its AI provider.
+- *What you type is sent too:* avoid folder paths that contain a patient's name.
+- *Untrusted text:* a header could hold text meant to mislead an AI. dicomlie shortens the text it returns and strips unusual characters, but this can't remove every risk.
+- *Check important answers:* an assistant can misread a result. Run dicomlie yourself before relying on it.
 
 = The checks in detail
 
@@ -266,7 +310,7 @@ These two GE CT series come from the public #link("https://portal.imaging.dataco
 
 #table(columns: (4.4cm, 1fr),
   [Test], [Result],
-  [Automated tests], [21 tests, run on macOS, Windows and Linux before each release],
+  [Automated tests], [26 tests, run on macOS, Windows and Linux before each release],
   [Comparison with pydicom], [17,760 values from 1,184 files, with no differences],
   [Corrupted input], [67,477 randomly damaged files, with no crashes],
 )

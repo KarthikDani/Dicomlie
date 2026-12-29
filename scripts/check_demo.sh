@@ -9,3 +9,10 @@ rm demo-actual.txt
 # The demo contains faulty series, so 1 is the right answer.
 [ "$code" -eq 1 ] || { echo "expected exit code 1, got $code" >&2; exit 1; }
 echo "demo output is correct"
+
+# The MCP server must start and offer its tool to agents.
+printf '%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}' \
+  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | "$1" --mcp | grep -q '"name":"check_dicom"'
+echo "MCP server is working"
