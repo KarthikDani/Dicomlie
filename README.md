@@ -4,6 +4,8 @@
 
 Free, open source, and works offline on macOS, Windows and Linux.
 
+**[📖 Read the manual (PDF)](manual/dicomlie-manual.pdf)** · **[⬇️ Download dicomlie](../../releases/latest)** · **[📊 See the test results](#how-well-does-it-work)**
+
 > **For research and data quality checks only.** dicomlie is not a medical device. If you have a question about your own scan, ask your doctor or the clinic that made it.
 
 ## The problem, in plain words
@@ -19,7 +21,7 @@ What the label says:   |  |  |  |  |      slices 1.00 mm apart
 Where they really are: |   |   |   |   |  slices 1.25 mm apart
 ```
 
-Software that trusts this label measures everything 20% too small. A 10 mL tumour is reported as 8 mL, and nothing on the screen looks odd.
+Software that trusts this label calculates every volume 20% too small. A 10 mL tumour is reported as 8 mL, and nothing on the screen looks odd.
 
 ### Does this really happen?
 
@@ -39,7 +41,8 @@ Each slice also records its exact position in space. dicomlie compares the label
 
 ```text
 Series 2: CT, 5 files, Synthetic demo
-  FAIL  Slice spacing: header: 1.00 mm, positions: 1.25 mm; volumes using the header are 20.0% too small
+  FAIL  Slice spacing: header: 1.00 mm, positions: 1.25 mm;
+        volumes using the header are 20.0% too small
   PASS  Field of view: pixel size matches ReconstructionDiameter in 5 slices
   PASS  Exposure: current x time matches the stated mAs in 5 slices
 ```
@@ -81,7 +84,7 @@ Download the file for your system from [Releases](../../releases/latest):
 | Linux x86-64 | `dicomlie-VERSION-linux-x86_64.tar.gz` |
 | Linux arm64 | `dicomlie-VERSION-linux-arm64.tar.gz` |
 
-The Linux programs are built on Ubuntu 24.04 and may not run on older distributions. The downloads aren't code-signed, so macOS and Windows may warn you. The [manual](manual/dicomlie-manual.pdf) has the steps for each system.
+The Linux programs are built on Ubuntu 24.04 and may not run on older distributions. The downloads aren't code-signed, so macOS and Windows may warn you. The [PDF manual](manual/dicomlie-manual.pdf) has the steps for each system.
 
 ## Use
 
