@@ -1,0 +1,12 @@
+Series 1: CT, 5 files, Synthetic demo
+  PASS  Slice spacing: even; header: 1.00 mm
+  PASS  Field of view: pixel size matches ReconstructionDiameter in 5 slices
+  PASS  Exposure: current x time matches the stated mAs in 5 slices
+Series 2: CT, 5 files, Synthetic demo
+  FAIL  Slice spacing: header: 1.00 mm, positions: 1.25 mm; volumes using the header are 20.0% too small
+  PASS  Field of view: pixel size matches ReconstructionDiameter in 5 slices
+  PASS  Exposure: current x time matches the stated mAs in 5 slices
+Series 3: CT, 5 files, Synthetic demo
+  FAIL  Slice spacing: gaps run from 1.00 mm to 2.00 mm; slices may be missing
+  PASS  Field of view: pixel size matches ReconstructionDiameter in 5 slices
+  PASS  Exposure: current x time matches the stated mAs in 5 slices

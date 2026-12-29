@@ -1,0 +1,94 @@
+name: Build and release
+
+# Builds and tests on every system. A push to main also publishes a release when
+# the version in main.blood doesn't have one yet.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BLOOD_VERSION: "0.0.26"
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: macos, os: macos-15 }
+          - { platform: linux-x86_64, os: ubuntu-24.04 }
+          - { platform: linux-arm64, os: ubuntu-24.04-arm }
+          - { platform: windows-x86_64, os: windows-2025 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Blood
+        if: runner.os != 'Windows'
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v$BLOOD_VERSION/tools/install/install.sh" -o "$RUNNER_TEMP/install.sh"
+          sh "$RUNNER_TEMP/install.sh" --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Install Blood
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $script = Join-Path $env:RUNNER_TEMP 'install.ps1'
+          Invoke-WebRequest "https://raw.githubusercontent.com/anomalyco/blood/v$env:BLOOD_VERSION/tools/install/install.ps1" -OutFile $script
+          & $script -Version $env:BLOOD_VERSION
+          Join-Path $env:LOCALAPPDATA 'Programs\Blood\bin' | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Test, build and package
+        run: |
+          blood --version
+          if [ "${{ matrix.platform }}" = macos ]; then
+            scripts/build_installer.sh
+          else
+            scripts/build_archive.sh "${{ matrix.platform }}"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the release if this version is new
+        run: |
+          version=$(sed -n 's/^pub const VERSION: str = "\(.*\)"$/\1/p' main.blood)
+          test -n "$version"
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "v$version is already released"
+            exit 0
+          fi
+          cp manual/dicomlie-manual.pdf dist/
+          cd dist
+          sha256sum -- * > SHA256SUMS.txt
+          gh release create "v$version" --target "$GITHUB_SHA" --title "dicomlie $version" \
+            --notes "For research and data quality checks only. Not a medical device. The downloads are not code-signed; see the manual for installation steps." -- *

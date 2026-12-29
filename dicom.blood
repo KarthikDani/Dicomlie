@@ -1,0 +1,211 @@
+/// A DICOM header reader that keeps technical tags only. Patient fields are skipped, never stored.
+namespace dicomlie
+
+/// Why a file could not be read. `at` is a byte offset.
+@derive(Eq, Show)
+pub enum ParseError {
+    NotDicom
+    Truncated { at: u64 }
+    TooDeep { at: u64 }
+    UnsupportedSyntax { uid: str }
+}
+
+/// The tags the checks use. An absent or unreadable number is `.None` or an empty `Vec`.
+@derive(Show)
+pub struct Header {
+    pub syntax: str = ""
+    pub modality: str = ""
+    pub manufacturer: str = ""
+    pub series_uid: str = ""
+    pub instance: Option<f64> = .None
+    pub columns: Option<f64> = .None
+    pub pixel_spacing: Vec<f64> = []
+    pub thickness: Option<f64> = .None
+    pub spacing: Option<f64> = .None
+    pub diameter: Option<f64> = .None
+    pub time_ms: Option<f64> = .None
+    pub current_ma: Option<f64> = .None
+    pub exposure_mas: Option<f64> = .None
+    pub pitch: Option<f64> = .None
+    pub position: Vec<f64> = []
+    pub orientation: Vec<f64> = []
+}
+
+const UNDEFINED: u32 = 0xFFFF_FFFF
+const ITEM: u32 = 0xFFFE_E000
+const ITEM_END: u32 = 0xFFFE_E00D
+const SEQUENCE_END: u32 = 0xFFFE_E0DD
+const PIXEL_DATA: u32 = 0x7FE0_0010
+const MAX_DEPTH: u64 = 32
+
+/// One element's tag and length; its value comes next in the reader.
+@derive(Copy)
+priv struct Element {
+    tag: u32
+    len: u32
+    unknown: bool
+}
+
+/// Reads the header of one DICOM file.
+pub fn parse(bytes: [u8]) -> Header fails { ParseError } {
+    let r = std.bytes.Reader.new(bytes)
+    let .Some(_) = r.skip(128) else { fail .NotDicom }
+    let .Some(magic) = r.take(4) else { fail .NotDicom }
+    if !magic.eq(b"DICM") { fail .NotDicom }
+
+    let h = Header {}
+    let explicit = true
+    let in_meta = true
+    while r.remaining() > 0 {
+        // Group 0002 is always explicit VR. The first later tag switches to the file's own syntax.
+        if in_meta && !starts_with_meta_group(r) {
+            in_meta = false
+            explicit = is_explicit(h.syntax)?
+        }
+        let e = next_element(mut r, explicit)?
+        if e.tag >= PIXEL_DATA { break }
+        if e.len == UNDEFINED {
+            // An undefined-length UN value holds implicit VR data (DICOM PS3.5 section 6.2.2).
+            skip_items(mut r, explicit && !e.unknown, 0)?
+        } else {
+            let at = r.pos()
+            let .Some(value) = r.take(e.len.to_u64()) else { fail .Truncated { at } }
+            store(mut h, e.tag, value)
+        }
+    }
+    h
+}
+
+priv fn starts_with_meta_group(r: std.bytes.Reader) -> bool {
+    let ahead = r
+    ahead.u16_le() is .Some(0x0002)
+}
+
+priv fn is_explicit(uid: str) -> bool fails { ParseError } {
+    match uid {
+        "1.2.840.10008.1.2" => false,
+        // Big endian and deflated files need a different reader.
+        "" | "1.2.840.10008.1.2.2" | "1.2.840.10008.1.2.1.99" => {
+            fail .UnsupportedSyntax { uid: uid.clone() }
+        }
+        // Compressed files compress the pixels; their headers are still explicit little endian.
+        _ => true,
+    }
+}
+
+priv fn next_element(mut r: std.bytes.Reader, explicit: bool) -> Element fails { ParseError } {
+    let at = r.pos()
+    let .Some(group) = r.u16_le() else { fail .Truncated { at } }
+    let .Some(number) = r.u16_le() else { fail .Truncated { at } }
+    let tag = (group.to_u32() << 16) | number.to_u32()
+    // Item and delimiter tags never carry a VR.
+    if explicit && group != 0xFFFE {
+        let .Some(vr) = r.take(2) else { fail .Truncated { at } }
+        // Read what we need from the view before the reader moves on.
+        let long = has_long_length(vr)
+        let unknown = vr.eq(b"UN")
+        if long {
+            let .Some(_) = r.skip(2) else { fail .Truncated { at } }
+            let .Some(len) = r.u32_le() else { fail .Truncated { at } }
+            return Element { tag, len, unknown }
+        }
+        let .Some(len) = r.u16_le() else { fail .Truncated { at } }
+        return Element { tag, len: len.to_u32(), unknown: false }
+    }
+    let .Some(len) = r.u32_le() else { fail .Truncated { at } }
+    Element { tag, len, unknown: false }
+}
+
+priv fn has_long_length(vr: [u8]) -> bool {
+    match std.text.from_utf8_lossy(vr) {
+        "OB" | "OD" | "OF" | "OL" | "OV" | "OW" | "SQ" | "SV" | "UC" | "UN" | "UR" | "UT" | "UV" => true,
+        _ => false,
+    }
+}
+
+/// Skips the items of an undefined-length sequence, through its end marker.
+priv fn skip_items(mut r: std.bytes.Reader, explicit: bool, depth: u64) fails { ParseError } {
+    if depth >= MAX_DEPTH { fail .TooDeep { at: r.pos() } }
+    while true {
+        let at = r.pos()
+        let item = next_element(mut r, explicit)?
+        if item.tag == SEQUENCE_END { return }
+        if item.tag != ITEM { fail .Truncated { at } }
+        if item.len != UNDEFINED {
+            let .Some(_) = r.skip(item.len.to_u64()) else { fail .Truncated { at } }
+        } else {
+            skip_item_body(mut r, explicit, depth)?
+        }
+    }
+}
+
+priv fn skip_item_body(mut r: std.bytes.Reader, explicit: bool, depth: u64) fails { ParseError } {
+    while true {
+        let at = r.pos()
+        let e = next_element(mut r, explicit)?
+        if e.tag == ITEM_END { return }
+        if e.len == UNDEFINED {
+            skip_items(mut r, explicit && !e.unknown, depth + 1)?
+        } else {
+            let .Some(_) = r.skip(e.len.to_u64()) else { fail .Truncated { at } }
+        }
+    }
+}
+
+priv fn store(mut h: Header, tag: u32, value: [u8]) {
+    match tag {
+        0x0002_0010 => { h.syntax = text(value) }
+        0x0008_0060 => { h.modality = text(value) }
+        0x0008_0070 => { h.manufacturer = text(value) }
+        0x0020_000E => { h.series_uid = text(value) }
+        0x0020_0013 => { h.instance = number(value) }
+        0x0028_0011 => { h.columns = short(value) }
+        0x0028_0030 => { h.pixel_spacing = numbers(value) }
+        0x0018_0050 => { h.thickness = number(value) }
+        0x0018_0088 => { h.spacing = number(value) }
+        0x0018_1100 => { h.diameter = number(value) }
+        0x0018_1150 => { h.time_ms = number(value) }
+        0x0018_1151 => { h.current_ma = number(value) }
+        0x0018_1152 => { h.exposure_mas = number(value) }
+        0x0018_9311 => { h.pitch = double(value) }
+        0x0020_0032 => { h.position = numbers(value) }
+        0x0020_0037 => { h.orientation = numbers(value) }
+        _ => {}
+    }
+}
+
+/// Text values are padded to an even length with a space or a NUL.
+priv fn text(value: [u8]) -> str {
+    let end = value.len()
+    while end > 0 && (value[end - 1] == 0 || value[end - 1] == ' ') { end -= 1 }
+    std.text.from_utf8_lossy(value[0..end]).trim()
+}
+
+/// Splits a decimal string such as `0.7\0.7`. One bad part makes the whole value unusable.
+priv fn numbers(value: [u8]) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for part in text(value).split("\\") {
+        let .Ok(x) = try std.num.parse_f64(part.trim()) else { return [] }
+        if !x.is_finite() { return [] }
+        out.push(x)
+    }
+    out
+}
+
+priv fn number(value: [u8]) -> Option<f64> {
+    let all = numbers(value)
+    if all.len() == 1 { .Some(all[0]) } else { .None }
+}
+
+priv fn short(value: [u8]) -> Option<f64> {
+    let r = std.bytes.Reader.new(value)
+    let .Some(n) = r.u16_le() else { return .None }
+    .Some(n.to_f64())
+}
+
+priv fn double(value: [u8]) -> Option<f64> {
+    let r = std.bytes.Reader.new(value)
+    let .Some(bits) = r.u64_le() else { return .None }
+    let x = std.f64.from_bits(bits)
+    if x.is_finite() { .Some(x) } else { .None }
+}

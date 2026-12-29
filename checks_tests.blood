@@ -1,0 +1,78 @@
+namespace dicomlie
+
+priv fn level_of(slices: [Header], title: str) -> Level {
+    for f in check_series(slices) {
+        if f.title == title { return f.level }
+    }
+    .Skip
+}
+
+priv fn at(position: Vec<f64>, orientation: Vec<f64>) -> Header {
+    Header { position: position.clone(), orientation: orientation.clone() }
+}
+
+test "offsets are sorted whatever the file order" {
+    let axial: Vec<f64> = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+    let s = [at([0.0, 0.0, 5.0], axial), at([0.0, 0.0, 0.0], axial), at([0.0, 0.0, 2.5], axial)]
+    assert slice_offsets(s) == .Some([0.0, 2.5, 5.0])
+    assert gaps_of([0.0, 2.5, 5.0]) == [2.5, 2.5]
+}
+
+test "a tilted stack is measured along its normal, not along z" {
+    // Tilted so that the normal is (0, -0.6, 0.8): 5 mm along it moves z by only 4 mm.
+    let tilted: Vec<f64> = [1.0, 0.0, 0.0, 0.0, 0.8, 0.6]
+    let s = [at([0.0, 0.0, 0.0], tilted), at([0.0, -3.0, 4.0], tilted)]
+    let .Some(offsets) = slice_offsets(s) else { assert false; return }
+    assert (gaps_of(offsets)[0] - 5.0).abs() < 0.000001
+}
+
+test "mixed orientations are not measured" {
+    let s = [
+        at([0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0, 1.0, 0.0]),
+        at([0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 0.0, 0.0, 1.0]),
+    ]
+    assert slice_offsets(s) == .None
+}
+
+test "field of view" {
+    assert level_of([slice(Fake {})?], "Field of view") == .Pass
+    assert level_of([slice(Fake { diameter: "500" })?], "Field of view") == .Warn
+    assert level_of([slice(Fake { diameter: "" })?], "Field of view") == .Skip
+}
+
+test "exposure" {
+    assert level_of([slice(Fake {})?], "Exposure") == .Pass
+    assert level_of([slice(Fake { exposure: "300" })?], "Exposure") == .Warn
+    assert level_of([Header { modality: "MR" }], "Exposure") == .Skip
+}
+
+test "exposure divided by pitch is accepted" {
+    let h = Header {
+        modality: "CT", time_ms: .Some(500.0), current_ma: .Some(200.0),
+        exposure_mas: .Some(50.0), pitch: .Some(2.0),
+    }
+    assert level_of([h], "Exposure") == .Pass
+}
+
+test "volume effect" {
+    assert volume_effect(1.0, 1.25) == "; volumes using the header are 20.0% too small"
+}
+
+test "spacing: even slices" {
+    assert judge_spacing([2.5, 2.5], .Some(2.5)) == .Consistent
+    assert judge_spacing([2.5, 2.5], .None) == .Consistent
+    assert judge_spacing([2.5, 2.504], .Some(2.5)) == .Consistent
+}
+
+test "spacing: the header is wrong" {
+    assert judge_spacing([1.25, 1.25], .Some(1.0)) == .HeaderWrong { actual: 1.25 }
+}
+
+test "spacing: a missing slice is not a wrong header" {
+    assert judge_spacing([2.5, 5.0, 2.5], .Some(2.5)) == .Uneven { smallest: 2.5, largest: 5.0 }
+}
+
+test "spacing: duplicates and single slices" {
+    assert judge_spacing([0.0, 2.5], .Some(2.5)) == .Duplicate
+    assert judge_spacing([], .Some(2.5)) == .Unknown
+}

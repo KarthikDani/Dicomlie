@@ -1,0 +1,28 @@
+namespace dicomlie
+
+test "scans a folder, groups slices and counts other files" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("scan/deep")?
+        std.sys.Fs.write("scan/a.dcm", build(Fake { z: "0" }, "SQ"))?
+        std.sys.Fs.write("scan/deep/b", build(Fake { z: "1" }, "SQ"))?
+        std.sys.write_text("scan/notes.txt", "hello")?
+        let scan = Scan {}
+        scan_path(mut scan, "scan")?
+        assert scan.series.len() == 1
+        assert scan.series[0].slices.len() == 2
+        assert scan.not_dicom == 1
+        let (text, _) = report(scan)
+        assert text.contains("Series 1: CT, 2 files")
+    }
+}
+
+test "a cut-off file is reported and makes the run fail" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("cut.dcm", build(Fake {}, "SQ").slice(0, 200))?
+        let scan = Scan {}
+        scan_path(mut scan, "cut.dcm")?
+        let (text, bad) = report(scan)
+        assert bad
+        assert text.contains("UNREADABLE  cut.dcm")
+    }
+}

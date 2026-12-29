@@ -1,0 +1,9 @@
+Series 1: CT, 17 files, GE MEDICAL SYSTEMS
+  FAIL  Slice spacing: gaps run from 2.00 mm to 106.00 mm; slices may be missing
+  PASS  Field of view: pixel size matches ReconstructionDiameter in 17 slices
+  SKIP  Exposure: needs CT with current, time and exposure tags
+Series 2: CT, 28 files, GE MEDICAL SYSTEMS
+  PASS  Slice spacing: even; header: not stated
+  PASS  Field of view: pixel size matches ReconstructionDiameter in 28 slices
+  WARN  Exposure: current x time is 42.7 mAs, header says 986.0 mAs; vendors define
+        these tags differently

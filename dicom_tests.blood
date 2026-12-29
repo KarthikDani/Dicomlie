@@ -1,0 +1,134 @@
+namespace dicomlie
+
+/// Values for one synthetic CT slice. No real scan is involved.
+struct Fake {
+    z: str = "0"
+    spacing: str = "1.0"
+    diameter: str = "350"
+    exposure: str = "100"
+    syntax: str = "1.2.840.10008.1.2.1"
+}
+
+priv fn put(mut out: Vec<u8>, explicit: bool, group: u16, number: u16, vr: str, value: str) {
+    let odd = value.len() % 2 == 1
+    let len = value.len() + (if odd { 1 } else { 0 })
+    out.push_u16_le(group)
+    out.push_u16_le(number)
+    if explicit {
+        out.push_bytes(std.bytes.of_str(vr))
+        out.push_u16_le(len.to_u16())
+    } else {
+        out.push_u32_le(len.to_u32())
+    }
+    out.push_bytes(std.bytes.of_str(value))
+    if odd { out.push(' ') }
+}
+
+/// An undefined-length sequence holding one undefined-length item.
+priv fn put_sequence(mut out: Vec<u8>, explicit: bool, vr: str) {
+    out.push_u16_le(0x0008)
+    out.push_u16_le(0x1140)
+    if explicit {
+        out.push_bytes(std.bytes.of_str(vr))
+        out.push_u16_le(0)
+    }
+    out.push_u32_le(0xFFFF_FFFF)
+    out.push_u32_le(0xE000_FFFE)
+    out.push_u32_le(0xFFFF_FFFF)
+    // A nested Modality must not overwrite the real one.
+    put(mut out, explicit && vr == "SQ", 0x0008, 0x0060, "CS", "XX")
+    out.push_u32_le(0xE00D_FFFE)
+    out.push_u32_le(0)
+    out.push_u32_le(0xE0DD_FFFE)
+    out.push_u32_le(0)
+}
+
+priv fn build(f: Fake, sequence_vr: str) -> Vec<u8> {
+    let out: Vec<u8> = Vec.filled(128, 0)
+    let x = f.syntax != "1.2.840.10008.1.2"
+    out.push_bytes(b"DICM")
+    put(mut out, true, 0x0002, 0x0010, "UI", f.syntax)
+    put(mut out, x, 0x0008, 0x0060, "CS", "CT")
+    put_sequence(mut out, x, sequence_vr)
+    put(mut out, x, 0x0010, 0x0010, "PN", "Secret^Name")
+    put(mut out, x, 0x0018, 0x0088, "DS", f.spacing)
+    put(mut out, x, 0x0018, 0x1100, "DS", f.diameter)
+    put(mut out, x, 0x0018, 0x1150, "IS", "500")
+    put(mut out, x, 0x0018, 0x1151, "IS", "200")
+    put(mut out, x, 0x0018, 0x1152, "IS", f.exposure)
+    put(mut out, x, 0x0020, 0x000E, "UI", "1.2.3")
+    put(mut out, x, 0x0020, 0x0032, "DS", "-175\\-175\\${f.z}")
+    put(mut out, x, 0x0020, 0x0037, "DS", "1\\0\\0\\0\\1\\0")
+    put(mut out, x, 0x0028, 0x0011, "US", "\u{0}\u{2}")
+    put(mut out, x, 0x0028, 0x0030, "DS", "0.68359375\\0.68359375")
+    out
+}
+
+priv fn slice(f: Fake) -> Header fails { ParseError } { parse(build(f, "SQ").view_of())? }
+
+test "reads explicit and implicit files the same way" {
+    let a = slice(Fake { z: "2.5" })?
+    let b = slice(Fake { z: "2.5", syntax: "1.2.840.10008.1.2" })?
+    assert a.modality == "CT"
+    assert a.position == [-175.0, -175.0, 2.5]
+    assert a.columns == .Some(512.0)
+    assert b.modality == "CT"
+    assert b.position == a.position
+    assert b.columns == a.columns
+}
+
+test "an undefined-length UN element holds implicit data" {
+    let h = parse(build(Fake {}, "UN").view_of())?
+    assert h.modality == "CT"
+    assert h.series_uid == "1.2.3"
+}
+
+test "patient names never reach the header" {
+    let h = slice(Fake {})?
+    assert !"$h".contains("Secret")
+}
+
+test "refuses other files and big endian" {
+    assert (try parse(b"hello")).err() == .Some(.NotDicom)
+    let big = try slice(Fake { syntax: "1.2.840.10008.1.2.2" })
+    assert big.err() == .Some(.UnsupportedSyntax { uid: "1.2.840.10008.1.2.2" })
+}
+
+test "an unreadable number counts as absent" {
+    assert slice(Fake { spacing: "abc" })?.spacing == .None
+    assert slice(Fake { spacing: "NaN" })?.spacing == .None
+}
+
+test "deep nesting fails instead of overflowing the stack" {
+    let out: Vec<u8> = Vec.filled(128, 0)
+    out.push_bytes(b"DICM")
+    put(mut out, true, 0x0002, 0x0010, "UI", "1.2.840.10008.1.2")
+    for _ in 0..5000 {
+        out.push_u32_le(0x1140_0008)
+        out.push_u32_le(0xFFFF_FFFF)
+        out.push_u32_le(0xE000_FFFE)
+        out.push_u32_le(0xFFFF_FFFF)
+    }
+    assert (try parse(out.view_of())).err() is .Some(.TooDeep { .. })
+}
+
+test "every truncation is handled without a trap" {
+    let whole = build(Fake {}, "SQ")
+    let refused: u64 = 0
+    for n in 0..whole.len() {
+        if (try parse(whole.view_of()[0..n])).is_err() { refused += 1 }
+    }
+    // Cuts that fall exactly between elements still parse.
+    assert refused > whole.len() / 2
+    assert refused < whole.len()
+}
+
+test "random corruption never traps" (seed: u64, mut t: std.Tape) {
+    let bytes = build(Fake { syntax: if seed % 2 == 0 { "1.2.840.10008.1.2" } else { "1.2.840.10008.1.2.1" } }, "SQ")
+    for _ in 0..(1 + t.pick(8)) {
+        let at = 132 + t.pick(bytes.len() - 132)
+        bytes[at] = t.pick(256).to_u8()
+    }
+    let result = try parse(bytes.view_of())
+    assert result.is_ok() || result.is_err()
+}

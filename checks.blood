@@ -1,0 +1,180 @@
+/// Cross-checks between what a series' headers claim and what its geometry and physics imply.
+namespace dicomlie
+
+@derive(Copy, Eq, Show)
+pub enum Level { Pass, Warn, Fail, Skip }
+
+@derive(Eq, Show)
+pub struct Finding {
+    pub level: Level
+    pub title: str
+    pub detail: str
+}
+
+/// What the slice positions say about the header's spacing.
+@derive(Copy, Eq, Show)
+pub enum SpacingVerdict {
+    Consistent
+    /// Even slices, but not at the spacing the header claims.
+    HeaderWrong { actual: f64 }
+    /// Uneven slices: some may be missing.
+    Uneven { smallest: f64, largest: f64 }
+    /// Two slices share a position.
+    Duplicate
+    /// Fewer than two slices, so there is nothing to measure.
+    Unknown
+}
+
+/// Millimetres of disagreement to ignore: positions are stored as rounded decimal text.
+pub const SPACING_TOLERANCE_MM: f64 = 0.01
+
+/// Compares the measured gaps with the header's spacing.
+///
+/// `gaps` holds the distance in mm between neighbouring slices in position order, so none is
+/// negative. `claimed` is SpacingBetweenSlices, which many CT files omit. Uneven gaps are judged
+/// before the claim, so a missing slice is not reported as a wrong header.
+pub fn judge_spacing(gaps: [f64], claimed: Option<f64>) -> SpacingVerdict {
+    if gaps.len() == 0 { return .Unknown }
+    let smallest = gaps[0]
+    let largest = gaps[0]
+    for g in gaps {
+        if g < smallest { smallest = g }
+        if g > largest { largest = g }
+    }
+    if smallest <= SPACING_TOLERANCE_MM { return .Duplicate }
+    if largest - smallest > SPACING_TOLERANCE_MM { return .Uneven { smallest, largest } }
+    if claimed is .Some(c) && (c - smallest).abs() > SPACING_TOLERANCE_MM { return .HeaderWrong { actual: smallest } }
+    .Consistent
+}
+
+/// Runs every check on one series.
+pub fn check_series(slices: [Header]) -> Vec<Finding> {
+    [check_spacing(slices), check_field_of_view(slices), check_exposure(slices)]
+}
+
+priv fn finding(level: Level, title: str, detail: str) -> Finding {
+    Finding { level, title: title.clone(), detail: detail.clone() }
+}
+
+pub fn mm(x: f64) -> str { "${std.text.fmt_f64_fixed(x, 2)} mm" }
+
+/// Distance of each slice along the direction the slices are stacked in, sorted.
+///
+/// `ImagePositionPatient` is projected onto the slice normal (row direction x column direction),
+/// so tilted and sagittal scans measure correctly. `.None` if a slice lacks usable geometry or
+/// the slices point in different directions.
+pub fn slice_offsets(slices: [Header]) -> Option<Vec<f64>> {
+    let out: Vec<f64> = []
+    if slices.len() == 0 { return .Some(out) }
+    if slices[0].orientation.len() != 6 { return .None }
+    for s in slices {
+        if s.position.len() != 3 || s.orientation.len() != 6 { return .None }
+        for i in 0..6 {
+            if (s.orientation[i] - slices[0].orientation[i]).abs() > 0.001 { return .None }
+        }
+    }
+    let o = slices[0].orientation.clone()
+    let nx = o[1] * o[5] - o[2] * o[4]
+    let ny = o[2] * o[3] - o[0] * o[5]
+    let nz = o[0] * o[4] - o[1] * o[3]
+    for s in slices {
+        out.push(s.position[0] * nx + s.position[1] * ny + s.position[2] * nz)
+    }
+    out.sort_by { a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+    .Some(out)
+}
+
+
+pub fn gaps_of(offsets: [f64]) -> Vec<f64> {
+    let out: Vec<f64> = []
+    if offsets.len() < 2 { return out }
+    for i in 1..offsets.len() { out.push(offsets[i] - offsets[i - 1]) }
+    out
+}
+
+priv fn check_spacing(slices: [Header]) -> Finding {
+    let title = "Slice spacing"
+    let .Some(offsets) = slice_offsets(slices) else {
+        return finding(.Warn, title, "positions are missing, or slices point in different directions")
+    }
+    let claimed: Option<f64> = if slices.len() > 0 { slices[0].spacing } else { .None }
+    let claim_text = if claimed is .Some(c) { mm(c) } else { "not stated" }
+    match judge_spacing(gaps_of(offsets), claimed) {
+        .Consistent => finding(.Pass, title, "even; header: $claim_text"),
+        .HeaderWrong { actual } => {
+            let effect = if claimed is .Some(c) { volume_effect(c, actual) } else { "" }
+            finding(.Fail, title, "header: $claim_text, positions: ${mm(actual)}$effect")
+        }
+        .Uneven { smallest, largest } => {
+            finding(.Fail, title, "gaps run from ${mm(smallest)} to ${mm(largest)}; slices may be missing")
+        }
+        .Duplicate => finding(.Fail, title, "two slices share a position"),
+        .Unknown => finding(.Skip, title, "needs at least two slices"),
+    }
+}
+
+/// Volume scales directly with slice spacing, so a wrong spacing gives an equally wrong volume.
+pub fn volume_effect(claimed: f64, actual: f64) -> str {
+    if actual <= 0.0 { return "" }
+    let percent = (claimed / actual - 1.0) * 100.0
+    let size = std.text.fmt_f64_fixed(percent.abs(), 1)
+    let way = if percent < 0.0 { "small" } else { "large" }
+    "; volumes using the header are $size% too $way"
+}
+
+/// The image width should match the reconstruction diameter unless the image was cropped.
+priv fn check_field_of_view(slices: [Header]) -> Finding {
+    let title = "Field of view"
+    let compared: u64 = 0
+    for s in slices {
+        let .Some(columns) = s.columns else { continue }
+        let .Some(diameter) = s.diameter else { continue }
+        if s.pixel_spacing.len() != 2 || diameter <= 0.0 { continue }
+        // PixelSpacing is row spacing, then column spacing.
+        let width = columns * s.pixel_spacing[1]
+        if (width / diameter - 1.0).abs() > 0.02 {
+            return finding(
+                .Warn,
+                title,
+                "pixels span ${mm(width)}, ReconstructionDiameter is ${mm(diameter)}; cropped or resampled?",
+            )
+        }
+        compared += 1
+    }
+    if compared == 0 { return finding(.Skip, title, "ReconstructionDiameter or PixelSpacing is absent") }
+    finding(.Pass, title, "pixel size matches ReconstructionDiameter in $compared slices")
+}
+
+/// Tube current x time should give the stated exposure. Some scanners divide by pitch.
+priv fn check_exposure(slices: [Header]) -> Finding {
+    let title = "Exposure"
+    let compared: u64 = 0
+    for s in slices {
+        if s.modality != "CT" { continue }
+        let .Some(ms) = s.time_ms else { continue }
+        let .Some(ma) = s.current_ma else { continue }
+        let .Some(stated) = s.exposure_mas else { continue }
+        if ms <= 0.0 || ma <= 0.0 || stated <= 0.0 { continue }
+        let product = ma * ms / 1000.0
+        let plain = close(product, stated)
+        let by_pitch = if s.pitch is .Some(p) { p > 0.0 && close(product / p, stated) } else { false }
+        if !plain && !by_pitch {
+            let got = std.text.fmt_f64_fixed(product, 1)
+            let want = std.text.fmt_f64_fixed(stated, 1)
+            return finding(
+                .Warn,
+                title,
+                "current x time is $got mAs, header says $want mAs; vendors define these tags differently",
+            )
+        }
+        compared += 1
+    }
+    if compared == 0 { return finding(.Skip, title, "needs CT with current, time and exposure tags") }
+    finding(.Pass, title, "current x time matches the stated mAs in $compared slices")
+}
+
+/// Within 10%, or 1 mAs for small values, which are stored as whole numbers.
+priv fn close(a: f64, b: f64) -> bool {
+    let d = (a - b).abs()
+    d <= 1.0 || d <= b * 0.1
+}
