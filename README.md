@@ -38,6 +38,26 @@ The exit code is 0 if nothing was flagged, 1 if something was, and 2 if it could
 
 It works offline, never changes your files, and doesn't store or print patient names. Error messages do include file paths.
 
+## Benchmark
+
+Tested on 305 public CT and MR series (10,311 files) from the [NCI Imaging Data Commons](https://portal.imaging.datacommons.cancer.gov/). 159 of them were held out while the rules were chosen.
+
+**Planted faults:** one known fault was added to a copy of each held-out scan that had passed.
+
+| Planted fault | Caught |
+|---|---|
+| One slice missing from inside the stack | 108 of 108 |
+| Header spacing 20% too small | 108 of 108 |
+| One slice duplicated | 108 of 108 |
+| One slice moved by 20% of the gap | 108 of 108 |
+| Pixel size 10% too large | 65 of 65 |
+| **Last slice missing** | **0 of 108:** slice positions can't reveal this |
+| No fault (control) | 108 of 108 correctly passed |
+
+**Agreement:** a separate Python implementation of the same rules gave the same verdict 912 times out of 915. dicomlie refused the other 3, all from one series in the unsupported big-endian format.
+
+This shows that dicomlie applies its rules correctly and catches simple, clean faults. It doesn't give a real-world false-alarm rate, because nobody has labelled which public scans are truly faulty, and it isn't clinical validation. See the [full results](bench/RESULTS.md), and the [method, limits and how to rerun it](bench/README.md).
+
 ## Use with AI agents
 
 dicomlie has a built-in [MCP](https://modelcontextprotocol.io) server, so Claude and other MCP-compatible assistants can call it as a tool. For Claude Code, install dicomlie, then run:
@@ -82,6 +102,7 @@ scripts/check_demo.sh ./dicomlie
 | `checks.blood` | The three checks |
 | `main.blood` | Command line and report |
 | `agent.blood` | JSON output and MCP server |
+| `bench/` | Benchmark on public scans |
 | `scripts/` | Packaging, and the generator for the synthetic demo scans |
 | `manual/` | Manual source; rebuild with `typst compile manual/manual.typ manual/dicomlie-manual.pdf` |
 

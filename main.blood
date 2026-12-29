@@ -1,7 +1,7 @@
 /// `dicomlie [--tags] PATH...`: checks whether DICOM headers agree with themselves.
 namespace dicomlie
 
-pub const VERSION: str = "0.2.0"
+pub const VERSION: str = "0.3.0"
 
 const HELP: str = """
 dicomlie: checks whether DICOM headers agree with themselves
@@ -134,6 +134,7 @@ priv fn label(level: Level) -> str {
         .Warn => "WARN",
         .Fail => "FAIL",
         .Skip => "SKIP",
+        .Info => "INFO",
     }
 }
 

@@ -2,7 +2,14 @@
 namespace dicomlie
 
 @derive(Copy, Eq, Show)
-pub enum Level { Pass, Warn, Fail, Skip }
+pub enum Level {
+    Pass
+    Warn
+    Fail
+    Skip
+    /// Worth knowing, but not evidence of an error.
+    Info
+}
 
 @derive(Eq, Show)
 pub struct Finding {
@@ -25,8 +32,15 @@ pub enum SpacingVerdict {
     Unknown
 }
 
-/// Millimetres of disagreement to ignore: positions are stored as rounded decimal text.
-pub const SPACING_TOLERANCE_MM: f64 = 0.01
+/// Slices closer than this share a position.
+pub const SAME_POSITION_MM: f64 = 0.01
+
+/// Millimetres of disagreement to ignore, since positions and spacings are stored as rounded text:
+/// 0.5% of the gap, which changes a volume by at most 0.5%, and never less than 0.01 mm.
+pub fn spacing_tolerance(gap: f64) -> f64 {
+    let relative = gap * 0.005
+    if relative > 0.01 { relative } else { 0.01 }
+}
 
 /// Compares the measured gaps with the header's spacing.
 ///
@@ -41,9 +55,10 @@ pub fn judge_spacing(gaps: [f64], claimed: Option<f64>) -> SpacingVerdict {
         if g < smallest { smallest = g }
         if g > largest { largest = g }
     }
-    if smallest <= SPACING_TOLERANCE_MM { return .Duplicate }
-    if largest - smallest > SPACING_TOLERANCE_MM { return .Uneven { smallest, largest } }
-    if claimed is .Some(c) && (c - smallest).abs() > SPACING_TOLERANCE_MM { return .HeaderWrong { actual: smallest } }
+    if smallest <= SAME_POSITION_MM { return .Duplicate }
+    let tolerance = spacing_tolerance(smallest)
+    if largest - smallest > tolerance { return .Uneven { smallest, largest } }
+    if claimed is .Some(c) && (c - smallest).abs() > tolerance { return .HeaderWrong { actual: smallest } }
     .Consistent
 }
 
@@ -84,6 +99,39 @@ pub fn slice_offsets(slices: [Header]) -> Option<Vec<f64>> {
     .Some(out)
 }
 
+/// The distinct positions in sorted offsets, and how many slices each holds. The count is `.None`
+/// if it differs between positions, as when only some slices are duplicated.
+pub fn stack_positions(offsets: [f64]) -> (Vec<f64>, Option<u64>) {
+    let places: Vec<f64> = []
+    let counts: Vec<u64> = []
+    for x in offsets {
+        let n = places.len()
+        if n > 0 && x - places[n - 1] <= SAME_POSITION_MM {
+            counts[n - 1] += 1
+        } else {
+            places.push(x)
+            counts.push(1)
+        }
+    }
+    if counts.len() == 0 { return (places, .None) }
+    let each = counts[0]
+    for c in counts {
+        if c != each { return (places, .None) }
+    }
+    (places, .Some(each))
+}
+
+/// Scout images are single projections used to plan a scan, so they have no slice spacing.
+priv fn all_scouts(slices: [Header]) -> bool {
+    for s in slices {
+        let scout = false
+        for part in s.image_type.split("\\") {
+            if part.trim() == "LOCALIZER" { scout = true }
+        }
+        if !scout { return false }
+    }
+    slices.len() > 0
+}
 
 pub fn gaps_of(offsets: [f64]) -> Vec<f64> {
     let out: Vec<f64> = []
@@ -94,12 +142,25 @@ pub fn gaps_of(offsets: [f64]) -> Vec<f64> {
 
 priv fn check_spacing(slices: [Header]) -> Finding {
     let title = "Slice spacing"
+    if all_scouts(slices) { return finding(.Skip, title, "scout images, not a stack of slices") }
     let .Some(offsets) = slice_offsets(slices) else {
         return finding(.Warn, title, "positions are missing, or slices point in different directions")
     }
-    let claimed: Option<f64> = if slices.len() > 0 { slices[0].spacing } else { .None }
+    // Some scanners write a negative spacing to show direction, so only its size is compared.
+    let claimed: Option<f64> = if slices.len() > 0 && slices[0].spacing is .Some(c) { .Some(c.abs()) } else { .None }
     let claim_text = if claimed is .Some(c) { mm(c) } else { "not stated" }
-    match judge_spacing(gaps_of(offsets), claimed) {
+    // Several phases, echoes or time points can share each position. That is not an error, but the
+    // series must be split before it is measured.
+    let (places, each) = stack_positions(offsets)
+    let repeats: u64 = if each is .Some(n) { n } else { 1 }
+    if repeats > 1 && places.len() == 1 {
+        return finding(.Warn, title, "all $repeats images share one position: a repeated scan, such as contrast timing, or wrong positions")
+    }
+    let gaps = if repeats > 1 { gaps_of(places) } else { gaps_of(offsets) }
+    match judge_spacing(gaps, claimed) {
+        .Consistent if repeats > 1 => {
+            finding(.Warn, title, "$repeats images at every position: separate the phases, echoes or copies before measuring")
+        }
         .Consistent => finding(.Pass, title, "even; header: $claim_text"),
         .HeaderWrong { actual } => {
             let effect = if claimed is .Some(c) { volume_effect(c, actual) } else { "" }
@@ -108,7 +169,7 @@ priv fn check_spacing(slices: [Header]) -> Finding {
         .Uneven { smallest, largest } => {
             finding(.Fail, title, "gaps run from ${mm(smallest)} to ${mm(largest)}; slices may be missing")
         }
-        .Duplicate => finding(.Fail, title, "two slices share a position"),
+        .Duplicate => finding(.Fail, title, "some slices share a position, but others do not; there may be duplicates"),
         .Unknown => finding(.Skip, title, "needs at least two slices"),
     }
 }
@@ -145,7 +206,8 @@ priv fn check_field_of_view(slices: [Header]) -> Finding {
     finding(.Pass, title, "pixel size matches ReconstructionDiameter in $compared slices")
 }
 
-/// Tube current x time should give the stated exposure. Some scanners divide by pitch.
+/// Tube current x time should give the stated exposure, but manufacturers fill these tags so
+/// differently that a mismatch is common and is reported as information only.
 priv fn check_exposure(slices: [Header]) -> Finding {
     let title = "Exposure"
     let compared: u64 = 0
@@ -162,9 +224,9 @@ priv fn check_exposure(slices: [Header]) -> Finding {
             let got = std.text.fmt_f64_fixed(product, 1)
             let want = std.text.fmt_f64_fixed(stated, 1)
             return finding(
-                .Warn,
+                .Info,
                 title,
-                "current x time is $got mAs, header says $want mAs; vendors define these tags differently",
+                "current x time is $got mAs, header says $want mAs; common, as vendors fill these tags differently",
             )
         }
         compared += 1

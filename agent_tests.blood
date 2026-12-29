@@ -69,16 +69,16 @@ test "hostile header text is cleaned and shortened" {
 test "long lists are cut for agents, flagged series first" {
     let scan = Scan {}
     for i in 0..150 {
-        let exposure: f64 = if i == 149 { 900.0 } else { 100.0 }
+        let diameter: f64 = if i == 149 { 500.0 } else { 350.0 }
         let h = Header {
-            modality: "CT", series_uid: "$i", time_ms: .Some(500.0), current_ma: .Some(200.0),
-            exposure_mas: .Some(exposure), position: [0.0, 0.0, 0.0], orientation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            modality: "CT", series_uid: "$i", columns: .Some(500.0), pixel_spacing: [0.7, 0.7],
+            diameter: .Some(diameter), position: [0.0, 0.0, 0.0], orientation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
         }
         scan.series.push(Series { uid: "$i", slices: [move h] })
     }
     let r = summarize(scan, false)
     assert r.series.len() == 100
     assert r.series_total == 150
-    assert r.series[0].checks[2].level == "warn"
+    assert r.series[0].checks[1].level == "warn"
     assert summarize(scan, true).series.len() == 150
 }

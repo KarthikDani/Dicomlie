@@ -12,3 +12,5 @@
 /dist/
 .DS_Store
 /exercise/
+bench/data/
+__pycache__/

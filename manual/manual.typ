@@ -29,12 +29,12 @@
   #for i in range(9) { place(dx: i * 1.15cm + if i > 5 { 1.15cm } else { 0cm }, rect(width: 0.28cm, height: 4.4cm, fill: rgb("#6fc3c5"))) }
   #place(dx: 6 * 1.15cm, rect(width: 0.28cm, height: 4.4cm, stroke: (paint: rgb("#ff9a86"), dash: "dashed")))
   #v(1fr)
-  #text(size: 12pt)[User Manual \ Version 0.2.0, December 2026]
+  #text(size: 12pt)[User Manual \ Version 0.3.0, December 2026]
   #v(0.3cm)
   #text(size: 9.5pt)[For research and data quality checks only. Not a medical device.]
 ]
 
-#set page(margin: (x: 2.5cm, y: 2.4cm), numbering: "1", footer: context [#set text(size: 8.5pt, fill: muted); dicomlie 0.2.0 User Manual #h(1fr) #counter(page).display()])
+#set page(margin: (x: 2.5cm, y: 2.4cm), numbering: "1", footer: context [#set text(size: 8.5pt, fill: muted); dicomlie 0.3.0 User Manual #h(1fr) #counter(page).display()])
 #counter(page).update(1)
 #text(size: 21pt, weight: "bold")[Contents]
 #v(0.4cm)
@@ -58,7 +58,7 @@ A header viewer prints what the header claims. dicomlie tests those claims again
   [Claim], [Compared with], [Finds],
   [Slice spacing], [The 3D position of every slice], [Wrong spacing, missing slices, duplicates],
   [Image width], [Pixel size × number of columns], [Cropped or resampled images],
-  [X-ray exposure], [Tube current × exposure time], [Exposure values that don't add up],
+  [X-ray exposure], [Tube current × exposure time], [Exposure values that don't add up (information only)],
 )
 
 == Who it is for
@@ -74,9 +74,9 @@ A header viewer prints what the header claims. dicomlie tests those claims again
 
 #table(columns: (3.2cm, 1fr, 1fr),
   [System], [You need], [Download],
-  [macOS], [macOS 15 or newer, on Apple silicon or Intel], [`dicomlie-0.2.0-macos.pkg`],
-  [Windows], [64-bit Windows 10 or 11 on an x86-64 PC. Experimental], [`dicomlie-0.2.0-windows-x86_64.zip`],
-  [Linux], [Ubuntu 24.04, or a distribution at least as new, on x86-64 or arm64], [`dicomlie-0.2.0-linux-x86_64.tar.gz` or `...-linux-arm64.tar.gz`],
+  [macOS], [macOS 15 or newer, on Apple silicon or Intel], [`dicomlie-0.3.0-macos.pkg`],
+  [Windows], [64-bit Windows 10 or 11 on an x86-64 PC. Experimental], [`dicomlie-0.3.0-windows-x86_64.zip`],
+  [Linux], [Ubuntu 24.04, or a distribution at least as new, on x86-64 or arm64], [`dicomlie-0.3.0-linux-x86_64.tar.gz` or `...-linux-arm64.tar.gz`],
 )
 
 No other software is needed. Get the file from the project's Releases page.
@@ -91,7 +91,7 @@ No other software is needed. Get the file from the project's Releases page.
 
 + Double-click the `.pkg` file and follow the steps. You need an administrator password.
 + If macOS blocks it, open *System Settings > Privacy & Security* and choose *Open Anyway*.
-+ Open Terminal and run `dicomlie --version`. You should see `dicomlie 0.2.0`.
++ Open Terminal and run `dicomlie --version`. You should see `dicomlie 0.3.0`.
 
 The program goes in `/usr/local/bin`. The manual, demo scans and licences go in `/usr/local/share/dicomlie`. To uninstall:
 
@@ -116,8 +116,8 @@ If SmartScreen appears and the checksum matched, choose *More info*, then *Run a
 == Linux
 
 ```
-tar -xzf dicomlie-0.2.0-linux-x86_64.tar.gz
-cd dicomlie-0.2.0-linux-x86_64
+tar -xzf dicomlie-0.3.0-linux-x86_64.tar.gz
+cd dicomlie-0.3.0-linux-x86_64
 ./dicomlie --version
 ```
 
@@ -152,7 +152,7 @@ dicomlie never changes your files.
 #table(columns: (6cm, 1fr),
   [Command], [What it does],
   [`dicomlie PATH...`], [Checks one or more files or folders],
-  [`dicomlie --json PATH...`], [Checks, and prints the results as JSON, for scripts and agents that run commands. Includes the paths of unreadable files],
+  [`dicomlie --json PATH...`], [Checks, and prints JSON, including the paths of unreadable files],
   [`dicomlie --mcp`], [Serves AI agents. See the next chapter],
   [`dicomlie --tags PATH...`], [Prints the technical values read from each slice, one per line, separated by a tab],
   [`dicomlie --help`], [Shows the help text],
@@ -168,7 +168,8 @@ Put quotes around paths that contain spaces: `dicomlie "My Scans"`.
   [PASS], [The values agree], [Nothing],
   [WARN], [The values disagree, but there may be a valid reason], [Look at the series before using it],
   [FAIL], [The slice positions show a real contradiction or gap], [Don't measure from it until you know why],
-  [SKIP], [The tags needed for this check are absent], [Nothing. The check did not run, so it is not a pass],
+  [INFO], [Worth knowing, but not evidence of an error], [Nothing, unless you use those values],
+  [SKIP], [The check doesn't apply, or its tags are absent], [Nothing. The check did not run, so it is not a pass],
 )
 
 Two other lines can appear. `UNREADABLE` names a DICOM file that could not be read and why. `Skipped N files` counts files that aren't DICOM.
@@ -185,11 +186,7 @@ The exit code lets a pipeline stop on suspicious data:
 )
 
 ```
-if dicomlie incoming/; then
-  echo "headers are consistent"
-else
-  echo "check this scan before using it"
-fi
+dicomlie incoming/ || echo "check this scan before using it"
 ```
 
 = Use with AI agents
@@ -225,7 +222,7 @@ On Windows, use the full path to `dicomlie.exe` with doubled backslashes, such a
 
 #block(fill: soft, inset: 10pt, radius: 3pt, width: 100%)[Check the scans in /usr/local/share/dicomlie/demo and tell me which ones I shouldn't measure volumes from.]
 
-The assistant calls the `check_dicom` tool with a list of full paths. It gets back the same PASS, WARN, FAIL and SKIP results you would see, grouped by series. Results don't name the folder, so ask it to check one subfolder at a time if you need to know which scan was flagged.
+The assistant calls the `check_dicom` tool with a list of full paths. It gets back the same results you would see, grouped by series. Results don't name the folder, so ask it to check one subfolder at a time if you need to know which scan was flagged.
 
 == Privacy and safety
 
@@ -255,11 +252,13 @@ Each slice stores the 3D position of its first pixel. dicomlie measures how far 
 
 #table(columns: (4.4cm, 1fr),
   [Result], [Reason],
-  [PASS], [All gaps match within 0.01 mm, and match the header if it states a spacing],
+  [PASS], [All gaps match within 0.5% (or 0.01 mm, if larger), and match the header if it states a spacing],
   [FAIL, header is wrong], [Gaps are even but differ from `SpacingBetweenSlices`],
   [FAIL, uneven gaps], [Slices may be missing, or the series may cover separate regions],
-  [FAIL, shared position], [Two slices are in the same place, as in duplicates or multi-phase scans],
-  [WARN], [Positions are missing, or slices point in different directions, as in localizers],
+  [FAIL, shared position], [Only some positions hold more than one slice, so there may be duplicates],
+  [WARN, repeats], [Every position holds the same number of images, as in multi-phase or contrast-timing scans. Separate them before measuring],
+  [WARN, no single stack], [Positions are missing, or slices point in different directions],
+  [SKIP], [Scout images, which aren't a stack of slices],
 )
 
 Because spacing is measured along the stacking direction, tilted and sagittal scans are handled correctly.
@@ -276,7 +275,7 @@ A WARN is often harmless: someone may have cropped or resampled the image. It st
 
 This check is for CT only. Tube current (mA) × time (s) should give the stated exposure (mAs), within 10% or 1 mAs. Some scanners divide by the spiral pitch, and dicomlie accepts that too.
 
-Vendors define these tags differently, so a mismatch is only ever a WARN. Do not use it to estimate patient dose.
+Manufacturers fill these tags so differently that a mismatch is common in correct scans. It is therefore shown as INFO and never flagged. Do not use these values to estimate patient dose.
 
 = A real example
 
@@ -286,7 +285,7 @@ These two GE CT series come from the public #link("https://portal.imaging.dataco
 
 *Series 1* has gaps from 2 mm to 106 mm. The images may cover separate regions on purpose, or slices may be missing. Either way, software that assumes an even stack would give a wrong volume.
 
-*Series 2* has even slices, but its header omits the spacing, so there is no claim to compare. Its exposure values don't match. The header alone can't show why, which is the reason this is a WARN and not a FAIL.
+*Series 2* has even slices, but its header omits the spacing, so there is no claim to compare. Its exposure values don't match. That is common and the header alone can't show why, so it is shown as INFO and not flagged.
 
 = Privacy
 
@@ -296,10 +295,45 @@ These two GE CT series come from the public #link("https://portal.imaging.dataco
 
 #note("Take care when sharing output", color: red)[Error messages include file paths, which can contain patient names or IDs. `--tags` prints the series UID, which can link back to a patient record. dicomlie does not anonymize files or check whether they are anonymized.]
 
+= Benchmark
+
+dicomlie was tested on 305 public CT and MR series (10,311 files) from the NCI Imaging Data Commons. Of these, 159 were held out while the rules were chosen.
+
+== Planted faults
+
+One known fault was added to a copy of each held-out scan that had passed:
+
+#table(columns: (1fr, 5.4cm),
+  [Planted fault], [Caught],
+  [One slice missing from inside the stack], [108 of 108],
+  [Header spacing 20% too small], [108 of 108],
+  [One slice duplicated], [108 of 108],
+  [One slice moved by 20% of the gap], [108 of 108],
+  [Pixel size 10% too large], [65 of 65],
+  [*Last slice missing*], [*0 of 108*],
+  [No fault (control)], [108 of 108 correctly passed],
+)
+
+A slice missing from either end leaves the remaining gaps even, so slice positions can't reveal it. If you know how many slices to expect, check the count yourself.
+
+== Agreement with a second implementation
+
+A separate Python program applied the same rules to all 305 series. The two gave the same verdict 912 times out of 915. dicomlie refused the other 3, all from one series in the unsupported big-endian format.
+
+== What this does and doesn't show
+
+- *It shows* that dicomlie applies its rules correctly and catches simple, clean faults across many manufacturers.
+- *It doesn't give a real-world false-alarm rate.* Nobody has labelled which public scans are truly faulty. A FAIL can also be deliberate, such as an export of selected slices.
+- *One correction came from the held-out scans:* a header spacing of -4.0 mm caused a false alarm. That was fixed before these results.
+- *It isn't clinical validation.*
+
+The scan list, script and full results are in the `bench` folder of the #link("https://github.com/KarthikDani/Dicomlie")[project repository], so anyone can repeat the test.
+
 = Limitations
 
 - *File types:* it reads explicit and implicit little-endian DICOM, including files with compressed images. It reports big-endian and deflated files as unreadable.
 - *Enhanced multi-frame files:* geometry stored per frame is not read, so spacing can't be checked.
+- *Missing end slices* can't be detected. See the previous chapter.
 - *Files without the standard `DICM` marker* are counted as not DICOM.
 - *Pixels are not examined.* It can't detect a poor image or wrong Hounsfield units.
 - *Size:* files over 256 MB are refused, and the run stops.
@@ -310,9 +344,9 @@ These two GE CT series come from the public #link("https://portal.imaging.dataco
 
 #table(columns: (4.4cm, 1fr),
   [Test], [Result],
-  [Automated tests], [26 tests, run on macOS, Windows and Linux before each release],
+  [Automated tests], [30 tests, run on macOS, Windows and Linux before each release],
   [Comparison with pydicom], [17,760 values from 1,184 files, with no differences],
-  [Corrupted input], [67,477 randomly damaged files, with no crashes],
+  [Corrupted input], [124,310 randomly damaged files, with no crashes],
 )
 
 The comparison used 46 CT and 1,138 MR files. These results show that the values are read correctly. They do not prove that every faulty scan will be found.

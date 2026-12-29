@@ -16,6 +16,8 @@ pub struct Header {
     pub syntax: str = ""
     pub modality: str = ""
     pub manufacturer: str = ""
+    /// Backslash-separated, such as `ORIGINAL\PRIMARY\AXIAL`.
+    pub image_type: str = ""
     pub series_uid: str = ""
     pub instance: Option<f64> = .None
     pub columns: Option<f64> = .None
@@ -155,6 +157,7 @@ priv fn skip_item_body(mut r: std.bytes.Reader, explicit: bool, depth: u64) fail
 priv fn store(mut h: Header, tag: u32, value: [u8]) {
     match tag {
         0x0002_0010 => { h.syntax = text(value) }
+        0x0008_0008 => { h.image_type = text(value) }
         0x0008_0060 => { h.modality = text(value) }
         0x0008_0070 => { h.manufacturer = text(value) }
         0x0020_000E => { h.series_uid = text(value) }

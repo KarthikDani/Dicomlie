@@ -5,5 +5,5 @@ Series 1: CT, 17 files, GE MEDICAL SYSTEMS
 Series 2: CT, 28 files, GE MEDICAL SYSTEMS
   PASS  Slice spacing: even; header: not stated
   PASS  Field of view: pixel size matches ReconstructionDiameter in 28 slices
-  WARN  Exposure: current x time is 42.7 mAs, header says 986.0 mAs; vendors define
-        these tags differently
+  INFO  Exposure: current x time is 42.7 mAs, header says 986.0 mAs; common, as
+        vendors fill these tags differently

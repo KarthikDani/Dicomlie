@@ -42,7 +42,7 @@ test "field of view" {
 
 test "exposure" {
     assert level_of([slice(Fake {})?], "Exposure") == .Pass
-    assert level_of([slice(Fake { exposure: "300" })?], "Exposure") == .Warn
+    assert level_of([slice(Fake { exposure: "300" })?], "Exposure") == .Info
     assert level_of([Header { modality: "MR" }], "Exposure") == .Skip
 }
 
@@ -75,4 +75,48 @@ test "spacing: a missing slice is not a wrong header" {
 test "spacing: duplicates and single slices" {
     assert judge_spacing([0.0, 2.5], .Some(2.5)) == .Duplicate
     assert judge_spacing([], .Some(2.5)) == .Unknown
+}
+
+test "spacing: rounding is not a fault, but a real difference is" {
+    assert judge_spacing([14.9883, 14.9883], .Some(15.0)) == .Consistent
+    assert judge_spacing([5.0, 5.02], .Some(5.0)) == .Consistent
+    assert judge_spacing([5.0, 5.03], .Some(5.0)) == .Uneven { smallest: 5.0, largest: 5.03 }
+    assert judge_spacing([5.0, 5.0], .Some(4.97)) == .HeaderWrong { actual: 5.0 }
+    // Thin slices keep the 0.01 mm floor.
+    assert judge_spacing([0.5, 0.52], .None) == .Uneven { smallest: 0.5, largest: 0.52 }
+}
+
+/// Axial slices at these heights.
+priv fn stack(heights: Vec<f64>, image_type: str) -> Vec<Header> {
+    let out: Vec<Header> = []
+    for z in heights {
+        out.push(Header {
+            image_type: image_type.clone(), position: [0.0, 0.0, z], orientation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+        })
+    }
+    out
+}
+
+test "scouts are not judged as a stack" {
+    assert level_of(stack([0.0, 0.0], "ORIGINAL\\PRIMARY\\LOCALIZER\\PS"), "Slice spacing") == .Skip
+    // One scout among ordinary slices hides nothing.
+    let mixed = stack([0.0, 1.0, 5.0], "ORIGINAL\\PRIMARY\\AXIAL")
+    mixed.append_move(stack([9.0], "ORIGINAL\\PRIMARY\\LOCALIZER"))
+    assert level_of(mixed, "Slice spacing") == .Fail
+}
+
+test "equal repeats are a warning, stray duplicates a failure" {
+    assert level_of(stack([3.0, 3.0, 3.0], ""), "Slice spacing") == .Warn
+    assert level_of(stack([0.0, 0.0, 2.0, 2.0, 4.0, 4.0], ""), "Slice spacing") == .Warn
+    assert level_of(stack([0.0, 2.0, 2.0, 4.0], ""), "Slice spacing") == .Fail
+    // A gap still fails when every position repeats.
+    assert level_of(stack([0.0, 0.0, 2.0, 2.0, 6.0, 6.0], ""), "Slice spacing") == .Fail
+}
+
+test "a negative header spacing only shows direction" {
+    let s = stack([0.0, 4.0, 8.0], "")
+    s[0].spacing = .Some(-4.0)
+    assert level_of(s, "Slice spacing") == .Pass
+    s[0].spacing = .Some(-3.0)
+    assert level_of(s, "Slice spacing") == .Fail
 }
