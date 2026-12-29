@@ -275,7 +275,7 @@ The comparison used 46 CT and 1,138 MR files. These results show that the values
 
 == Licences
 
-dicomlie includes code from the Blood standard library, © 2026 Anomaly, under the MIT licence. The full text and third-party notices are in the `licences` folder beside this manual.
+dicomlie is © 2026 Karthik Dani, under the MIT licence. It includes code from the Blood standard library, © 2026 Anomaly, also under the MIT licence. Its licence and third-party notices are in the `licences` folder beside this manual.
 
 = Troubleshooting
 

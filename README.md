@@ -56,3 +56,7 @@ scripts/check_demo.sh ./dicomlie
 | `manual/` | Manual source; rebuild with `typst compile manual/manual.typ manual/dicomlie-manual.pdf` |
 
 To release, change `VERSION` in `main.blood` and push to `main`. GitHub Actions builds and tests every system, then publishes only if all of them pass.
+
+## License
+
+[MIT](LICENSE). The downloads also contain code from the Blood standard library; see [`installer/licences/`](installer/licences/).

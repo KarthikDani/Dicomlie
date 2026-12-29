@@ -21,7 +21,7 @@ share="$work/root/usr/local/share/dicomlie"
 mkdir -p dist "$work/root/usr/local/bin" "$share"
 install -m 755 dicomlie "$work/root/usr/local/bin/dicomlie"
 cp -R installer/demo installer/licences "$share/"
-cp manual/dicomlie-manual.pdf "$share/"
+cp manual/dicomlie-manual.pdf LICENSE "$share/"
 find "$work/root" -name .DS_Store -delete
 xattr -cr "$work/root"
 chmod -R go+rX "$work/root"

@@ -21,7 +21,7 @@ version=$("./$exe" --version | tr -d '\r' | awk '{print $2}')
 name="dicomlie-$version-$platform"
 rm -rf "dist/$name"
 mkdir -p "dist/$name"
-cp "$exe" manual/dicomlie-manual.pdf "dist/$name/"
+cp "$exe" manual/dicomlie-manual.pdf LICENSE "dist/$name/"
 cp -R installer/demo installer/licences "dist/$name/"
 cd dist
 case "$platform" in
