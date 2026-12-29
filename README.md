@@ -116,7 +116,9 @@ We took real public scans that had passed, broke copies of them on purpose, and 
 
 **The scans:** 305 public CT and MR series (10,311 files) from the [NCI Imaging Data Commons](https://portal.imaging.datacommons.cancer.gov/). The faults were planted only in scans set aside while the rules were chosen.
 
-**Agreement:** a separate Python implementation of the same rules gave the same verdict 912 times out of 915. dicomlie refused the other 3, all from one series in the unsupported big-endian format.
+**Reading the labels:** dicomlie read the same values as [pydicom](https://pydicom.github.io), a widely used DICOM library: 153,930 values from 10,262 files, with no differences. It refused the other 49 files, which use the unsupported big-endian format.
+
+**Agreement:** a separate Python implementation of the same rules gave the same verdict 912 times out of 915. The other 3 are for the one series it refused.
 
 This shows that dicomlie applies its rules correctly and catches simple, clean faults. It doesn't give a real-world false-alarm rate, because nobody has labelled which public scans are truly faulty, and it isn't clinical validation. See the [full results](bench/RESULTS.md), and the [method, limits and how to rerun it](bench/README.md).
 

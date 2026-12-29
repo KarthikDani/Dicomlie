@@ -1,7 +1,7 @@
 /// `dicomlie [--tags] PATH...`: checks whether DICOM headers agree with themselves.
 namespace dicomlie
 
-pub const VERSION: str = "0.3.0"
+pub const VERSION: str = "0.3.1"
 
 const HELP: str = """
 dicomlie: checks whether DICOM headers agree with themselves

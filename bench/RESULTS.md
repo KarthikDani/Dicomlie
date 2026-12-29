@@ -1,4 +1,4 @@
-# Benchmark results: dicomlie 0.3.0
+# Benchmark results: dicomlie 0.3.1
 
 Written by `bench/bench.py`. See [README.md](README.md) for what this does and doesn't show.
 
@@ -10,6 +10,12 @@ Written by `bench/bench.py`. See [README.md](README.md) for what this does and d
 | held-out | 159 | 8,152 | 32 | 54 | 477 | 474 | 3 | 0 |
 
 Refused means dicomlie said it can't read the file, for example because it is big-endian.
+
+## Values read, compared with pydicom
+
+| Files compared | Files refused | Values compared | Of which present in the file | Different |
+|---|---|---|---|---|
+| 10,262 | 49 | 153,930 | 114,906 | 0 |
 
 ## Planted faults, held-out scans
 

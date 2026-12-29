@@ -29,12 +29,12 @@
   #for i in range(9) { place(dx: i * 1.15cm + if i > 5 { 1.15cm } else { 0cm }, rect(width: 0.28cm, height: 4.4cm, fill: rgb("#6fc3c5"))) }
   #place(dx: 6 * 1.15cm, rect(width: 0.28cm, height: 4.4cm, stroke: (paint: rgb("#ff9a86"), dash: "dashed")))
   #v(1fr)
-  #text(size: 12pt)[User Manual \ Version 0.3.0, December 2026]
+  #text(size: 12pt)[User Manual \ Version 0.3.1, December 2026]
   #v(0.3cm)
   #text(size: 9.5pt)[For research and data quality checks only. Not a medical device.]
 ]
 
-#set page(margin: (x: 2.5cm, y: 2.4cm), numbering: "1", footer: context [#set text(size: 8.5pt, fill: muted); dicomlie 0.3.0 User Manual #h(1fr) #counter(page).display()])
+#set page(margin: (x: 2.5cm, y: 2.4cm), numbering: "1", footer: context [#set text(size: 8.5pt, fill: muted); dicomlie 0.3.1 User Manual #h(1fr) #counter(page).display()])
 #counter(page).update(1)
 #text(size: 21pt, weight: "bold")[Contents]
 #v(0.4cm)
@@ -74,9 +74,9 @@ A header viewer prints what the header claims. dicomlie tests those claims again
 
 #table(columns: (3.2cm, 1fr, 1fr),
   [System], [You need], [Download],
-  [macOS], [macOS 15 or newer, on Apple silicon or Intel], [`dicomlie-0.3.0-macos.pkg`],
-  [Windows], [64-bit Windows 10 or 11 on an x86-64 PC. Experimental], [`dicomlie-0.3.0-windows-x86_64.zip`],
-  [Linux], [Ubuntu 24.04, or a distribution at least as new, on x86-64 or arm64], [`dicomlie-0.3.0-linux-x86_64.tar.gz` or `...-linux-arm64.tar.gz`],
+  [macOS], [macOS 15 or newer, on Apple silicon or Intel], [`dicomlie-0.3.1-macos.pkg`],
+  [Windows], [64-bit Windows 10 or 11 on an x86-64 PC. Experimental], [`dicomlie-0.3.1-windows-x86_64.zip`],
+  [Linux], [Ubuntu 24.04, or a distribution at least as new, on x86-64 or arm64], [`dicomlie-0.3.1-linux-x86_64.tar.gz` or `...-linux-arm64.tar.gz`],
 )
 
 No other software is needed. Get the file from the project's Releases page.
@@ -91,7 +91,7 @@ No other software is needed. Get the file from the project's Releases page.
 
 + Double-click the `.pkg` file and follow the steps. You need an administrator password.
 + If macOS blocks it, open *System Settings > Privacy & Security* and choose *Open Anyway*.
-+ Open Terminal and run `dicomlie --version`. You should see `dicomlie 0.3.0`.
++ Open Terminal and run `dicomlie --version`. You should see `dicomlie 0.3.1`.
 
 The program goes in `/usr/local/bin`. The manual, demo scans and licences go in `/usr/local/share/dicomlie`. To uninstall:
 
@@ -116,8 +116,8 @@ If SmartScreen appears and the checksum matched, choose *More info*, then *Run a
 == Linux
 
 ```
-tar -xzf dicomlie-0.3.0-linux-x86_64.tar.gz
-cd dicomlie-0.3.0-linux-x86_64
+tar -xzf dicomlie-0.3.1-linux-x86_64.tar.gz
+cd dicomlie-0.3.1-linux-x86_64
 ./dicomlie --version
 ```
 
@@ -345,11 +345,11 @@ The scan list, script and full results are in the `bench` folder of the #link("h
 #table(columns: (4.4cm, 1fr),
   [Test], [Result],
   [Automated tests], [30 tests, run on macOS, Windows and Linux before each release],
-  [Comparison with pydicom], [17,760 values from 1,184 files, with no differences],
+  [Comparison with pydicom], [153,930 values from 10,262 public files, with no differences],
   [Corrupted input], [124,310 randomly damaged files, with no crashes],
 )
 
-The comparison used 46 CT and 1,138 MR files. These results show that the values are read correctly. They do not prove that every faulty scan will be found.
+The comparison used the public scans from the Benchmark chapter, except 49 big-endian files that dicomlie refuses. These results show that the values are read correctly. They do not prove that every faulty scan will be found.
 
 == Licences
 

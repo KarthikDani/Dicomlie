@@ -163,6 +163,43 @@ def run(program, folder):
     return [levels[c] for c in CHECKS]
 
 
+# The name dicomlie prints for each tag, and the name pydicom uses.
+TAGS = {
+    "instance": "InstanceNumber", "columns": "Columns", "pixel_spacing": "PixelSpacing", "thickness": "SliceThickness",
+    "spacing": "SpacingBetweenSlices", "diameter": "ReconstructionDiameter", "time_ms": "ExposureTime",
+    "current_ma": "XRayTubeCurrent", "exposure_mas": "Exposure", "pitch": "SpiralPitchFactor",
+    "position": "ImagePositionPatient", "orientation": "ImageOrientationPatient",
+}
+
+
+def compare_values(job):
+    """Compares every value dicomlie reads from each file with pydicom's: (files, refused, values, present, wrong)."""
+    program, folder = job
+    files = refused = values = present = 0
+    wrong = []
+    for path in sorted(Path(folder).iterdir()):
+        files += 1
+        out = subprocess.run([program, "--tags", str(path)], capture_output=True, text=True, timeout=60).stdout
+        if not out.strip():
+            refused += 1
+            continue
+        got = dict((line.split("\t") + [""])[:2] for line in out.strip().splitlines())
+        d = pydicom.dcmread(path, stop_before_pixels=True)
+        want = {"syntax": str(d.file_meta.TransferSyntaxUID), "series": str(d.SeriesInstanceUID), "modality": str(d.Modality)}
+        for name, tag in TAGS.items():
+            v = d.get(tag)
+            many = isinstance(v, pydicom.multival.MultiValue)
+            want[name] = [] if v is None or v == "" else [float(x) for x in (v if many else [v])]
+        for name, w in want.items():
+            values += 1
+            present += w not in ("", [])
+            g = got.get(name)
+            same = g == w if isinstance(w, str) else g is not None and np.array_equal([float(x) for x in g.split()], w)
+            if not same:
+                wrong.append((str(path), name, w, g))
+    return files, refused, values, present, wrong
+
+
 def compare(job):
     program, folder, s = job
     ds = load(folder)
@@ -237,7 +274,7 @@ def plant(job):
 
 # ---- Report ----
 
-def report(rows, faults, version):
+def report(rows, faults, read, version):
     out = [f"# Benchmark results: {version}", "", "Written by `bench/bench.py`. See [README.md](README.md) for what this does and doesn't show.", ""]
     out += ["## Agreement with a separate implementation", "", "| Set | Series | Files | Manufacturer names | Collections | Verdicts | Agree | Refused | Differ |", "|---|---|---|---|---|---|---|---|---|"]
     for name in ("development", "held-out"):
@@ -246,6 +283,10 @@ def report(rows, faults, version):
         refused = sum(g == "refused" for x in r for g in x["got"])
         out.append(f"| {name} | {len(r)} | {sum(x['files'] for x in r):,} | {len({x['manufacturer'] for x in r})} | {len({x['collection'] for x in r})} | {3 * len(r)} | {agree} | {refused} | {3 * len(r) - agree - refused} |")
     out += ["", "Refused means dicomlie said it can't read the file, for example because it is big-endian."]
+    files, refused, values, present = (sum(r[i] for r in read) for i in range(4))
+    wrong = sum(len(r[4]) for r in read)
+    out += ["", "## Values read, compared with pydicom", "", "| Files compared | Files refused | Values compared | Of which present in the file | Different |", "|---|---|---|---|---|"]
+    out.append(f"| {files - refused:,} | {refused} | {values:,} | {present:,} | {wrong} |")
     out += ["", "## Planted faults, held-out scans", "", "| Fault | Scans | Correct result |", "|---|---|---|"]
     for name in FAULTS:
         got = [ok for n, ok in faults if n == name]
@@ -280,7 +321,8 @@ def main():
                 if check == 0 or x["expected"][check][0] == "pass":
                     jobs.append((program, a.data / x["id"], name))
         faults = list(pool.map(plant, jobs))
-    text = report(rows, faults, version)
+        read = list(pool.map(compare_values, [(program, a.data / s["id"]) for s in series]))
+    text = report(rows, faults, read, version)
     print(text)
     if a.write:
         a.write.write_text(text)
@@ -288,7 +330,10 @@ def main():
     for x in wrong:
         print("DISAGREE", x["id"], x["expected"], x["got"])
     missed = [n for n, ok in faults if not ok and n != "Last slice missing"]
-    if wrong or missed:
+    misread = [w for r in read for w in r[4]]
+    for w in misread[:20]:
+        print("MISREAD", *w)
+    if wrong or missed or misread:
         sys.exit(1)
 
 

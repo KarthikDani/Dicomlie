@@ -7,13 +7,14 @@ pip install numpy pydicom
 python bench/bench.py --program ./dicomlie --write bench/RESULTS.md
 ```
 
-It downloads only the headers, never the images, into `bench/data` (ignored by Git). The first run takes several minutes; later ones reuse the files. The exit code is 1 if any verdict differs or a detectable planted fault is missed.
+It downloads only the headers, never the images, into `bench/data` (ignored by Git). The first run takes several minutes; later ones reuse the files. The exit code is 1 if any value or verdict differs or a detectable planted fault is missed.
 
 ## What it measures
 
+1. **Values.** Every value dicomlie reads from each file must equal what pydicom reads.
 1. **Agreement.** `bench.py` contains a second implementation of the rules, in Python with pydicom and NumPy. It shares no code with dicomlie, and both must give the same verdict on every scan.
-2. **Planted faults.** It takes held-out scans that pass, plants one known fault in a copy, and counts how often dicomlie gives the right result. One control has no fault. One fault, a missing last slice, can't be detected from spacing, and is included to show that limit.
-3. **Unmodified scans.** It lists what dicomlie said about each held-out scan and why.
+1. **Planted faults.** It takes held-out scans that pass, plants one known fault in a copy, and counts how often dicomlie gives the right result. One control has no fault. One fault, a missing last slice, can't be detected from spacing, and is included to show that limit.
+1. **Unmodified scans.** It lists what dicomlie said about each held-out scan and why.
 
 ## The scans
 
